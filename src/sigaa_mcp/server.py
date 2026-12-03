@@ -73,7 +73,7 @@ async def _login_via_browser() -> str:
     Retorna o nome do aluno logado."""
     try:
         cookie = await capture_jsessionid()
-    except PlaywrightError as e:
+    except (PlaywrightError, RuntimeError, OSError) as e:
         raise SessionExpired(
             f"Não foi possível abrir o navegador ({e}). Fora do Windows, rode "
             "`uvx --from playwright playwright install chromium`."

@@ -222,7 +222,6 @@ navegação genérica (`formularios_pagina` + `enviar_formulario`) cobre o caso.
 | `SIGAA_DOWNLOAD_DIR` | `~/Downloads/SIGAA` | Onde os arquivos baixados são salvos |
 | `SIGAA_MAX_UPLOAD_MB` | `50` | Tamanho máximo de arquivo enviado |
 | `SIGAA_LOGIN_TIMEOUT` | `300` | Segundos esperando o login por janela |
-| `SIGAA_BROWSER_CHANNEL` | `msedge` no Windows | Navegador do login por janela; vazio usa o Chromium do Playwright |
 | `SIGAA_BROWSER_PATH` | | Executável de um Chrome/Chromium do sistema para o login por janela |
 
 ## Limitações

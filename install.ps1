@@ -50,7 +50,7 @@
         Info "Login por janela vai usar o Edge: $edge"
     } else {
         Info 'Edge não encontrado; baixando o Chromium do Playwright'
-        $env:SIGAA_BROWSER_CHANNEL = ''
+
         & $bin install-browser
         if ($LASTEXITCODE -ne 0) { Warn 'Falha ao baixar o Chromium.' }
     }
