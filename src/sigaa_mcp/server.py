@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
 import mimetypes
@@ -55,6 +56,8 @@ async def lifespan(_server):
     finally:
         if task:
             task.cancel()
+        if _login_task is not None:
+            _login_task.cancel()
         await client.aclose()
         from .moodle_tools import close_all
 
@@ -66,6 +69,11 @@ mcp = FastMCP("sigaa-ifsc", lifespan=lifespan)
 
 def _json(data) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2)
+
+
+LOGIN_WAIT_S = float(os.environ.get("SIGAA_LOGIN_WAIT", "45"))
+_login_task: asyncio.Task | None = None
+_login_result: str | None = None
 
 
 async def _login_via_browser() -> str:
@@ -80,42 +88,77 @@ async def _login_via_browser() -> str:
         ) from e
     if not cookie:
         raise SessionExpired("Login não concluído (janela fechada ou tempo esgotado).")
-    page = await client.set_cookie(cookie)
+    async with client.lock:
+        page = await client.set_cookie(cookie)
     return parsers.parse_profile(page).get("nome") or "?"
 
 
-def tool(fn=None, *, auto_login: bool = True):
+async def _login_job() -> str:
+    global _login_result
+    try:
+        _login_result = f"Sessão capturada e salva. Logado como {await _login_via_browser()}."
+    except (SessionExpired, SigaaError, httpx.HTTPError) as e:
+        _login_result = f"Login falhou: {e}"
+    return _login_result
+
+
+def _start_login() -> tuple[asyncio.Task, bool]:
+    """Abre a janela de login em segundo plano (uma por vez).
+    Retorna a tarefa e se ela acabou de ser criada."""
+    global _login_task
+    if _login_task is not None and not _login_task.done():
+        return _login_task, False
+    _login_task = asyncio.create_task(_login_job())
+    return _login_task, True
+
+
+LOGIN_STARTED = (
+    "A sessão do SIGAA expirou, então abri uma janela do navegador na tela de login. "
+    "Peça ao usuário para entrar (com o CAPTCHA) e chame a ferramenta de novo depois; "
+    "`status` mostra se o login terminou."
+)
+LOGIN_PENDING = (
+    "Há uma janela de login do SIGAA aberta esperando o usuário. Depois que ele entrar, "
+    "chame a ferramenta de novo."
+)
+
+
+def tool(fn=None, *, auto_login: bool = True, sigaa: bool = True):
     """Registra a ferramenta, serializa o acesso ao SIGAA e traduz erros.
 
-    Com `auto_login`, uma sessão expirada abre a janela de login e, depois que
-    o usuário entra, a ferramenta é executada de novo."""
+    Com `auto_login`, uma sessão expirada abre a janela de login em segundo
+    plano e a ferramenta responde na hora, sem esperar o usuário (clientes MCP
+    desistem de chamadas longas). `sigaa=False` (Moodle) não usa a trava do
+    SIGAA, então não espera por ele."""
 
     def decorate(fn):
         @functools.wraps(fn)
         async def wrapper(*args, **kwargs):
-            async with client.lock:
-                try:
-                    try:
-                        return await fn(*args, **kwargs)
-                    except SessionExpired:
-                        if not (auto_login and AUTO_LOGIN):
-                            raise
-                        await _login_via_browser()
-                        return await fn(*args, **kwargs)
-                except SessionExpired as e:
-                    return f"{e} {HOW_TO_LOGIN}"
-                except SigaaError as e:
-                    return str(e)
-                except MoodleAuthError as e:
-                    return f"{e} {MOODLE_LOGIN_HINT}"
-                except MoodleError as e:
-                    return f"Moodle: {e}"
-                except httpx.HTTPError as e:
-                    return f"Erro de rede: {e!r}"
+            try:
+                async with client.lock if sigaa else contextlib.nullcontext():
+                    return await fn(*args, **kwargs)
+            except SessionExpired as e:
+                if auto_login and AUTO_LOGIN:
+                    _, created = _start_login()
+                    return LOGIN_STARTED if created else LOGIN_PENDING
+                return f"{e} {HOW_TO_LOGIN}"
+            except SigaaError as e:
+                return str(e)
+            except MoodleAuthError as e:
+                return f"{e} {MOODLE_LOGIN_HINT}"
+            except MoodleError as e:
+                return f"Moodle: {e}"
+            except httpx.HTTPError as e:
+                return f"Erro de rede: {e!r}"
 
         return mcp.tool()(wrapper)
 
     return decorate(fn) if fn else decorate
+
+
+def moodle_tool(fn):
+    """Ferramenta do Moodle: sem login do SIGAA e sem a trava dele."""
+    return tool(fn, auto_login=False, sigaa=False)
 
 
 # ---- sessão ---------------------------------------------------------------
@@ -130,16 +173,25 @@ async def definir_cookie(cookie: str) -> str:
     return f"Sessão válida e salva. Logado como {profile.get('nome') or '?'}."
 
 
-@tool(auto_login=False)
+# Sem a trava: o login a pega só para salvar o cookie.
+@tool(auto_login=False, sigaa=False)
 async def login_navegador() -> str:
     """Abre uma janela do navegador na tela de login do SIGAA. O usuário faz o
-    login (com o CAPTCHA) e o cookie da sessão é capturado automaticamente."""
-    return f"Sessão capturada e salva. Logado como {await _login_via_browser()}."
+    login (com o CAPTCHA) e o cookie da sessão é capturado automaticamente.
+    Espera alguns segundos; se o usuário ainda não entrou, responde e o login
+    continua em segundo plano (`status` mostra quando terminar)."""
+    task, _ = _start_login()
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), LOGIN_WAIT_S)
+    except asyncio.TimeoutError:
+        return LOGIN_PENDING
 
 
 @tool(auto_login=False)
 async def status() -> str:
     """Verifica se a sessão do SIGAA é válida e mostra o aluno logado."""
+    if _login_task is not None and not _login_task.done():
+        return LOGIN_PENDING
     profile = parsers.parse_profile(await client.get(PORTAL_PATH))
     keepalive = f"a cada {KEEPALIVE_MIN:g} min" if KEEPALIVE_MIN > 0 else "desativado"
     return f"Sessão válida: {profile.get('nome') or '?'} ({profile.get('periodo_atual') or '?'}). Keepalive {keepalive}."

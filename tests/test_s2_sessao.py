@@ -80,3 +80,40 @@ async def test_s2_10_ferramenta_traduz_sessao_expirada(sigaa_client, fake_sigaa)
     sigaa_client.jsessionid = "EXPIROU"
     text = await server.perfil()
     assert "expirou" in text and "login_navegador" in text
+
+
+async def test_s2_11_login_automatico_responde_na_hora(sigaa_client, fake_sigaa, monkeypatch):
+    """Sessão expirada abre a janela em segundo plano; a ferramenta não espera o usuário."""
+    import asyncio
+
+    from sigaa_mcp import server
+
+    liberar = asyncio.Event()
+
+    async def usuario_lento():
+        await liberar.wait()
+        return "SESSAO-OK"
+
+    monkeypatch.setattr(server, "AUTO_LOGIN", True)
+    monkeypatch.setattr(server, "capture_jsessionid", usuario_lento)
+    monkeypatch.setattr(server, "_login_task", None)
+    sigaa_client.jsessionid = "EXPIROU"
+
+    assert await asyncio.wait_for(server.perfil(), 5) == server.LOGIN_STARTED
+    assert await server.perfil() == server.LOGIN_PENDING
+    assert await server.status() == server.LOGIN_PENDING
+
+    liberar.set()
+    await asyncio.wait_for(server._login_task, 5)
+    assert "FULANA DE TAL" in server._login_result
+    assert "2026000001" in await server.perfil()
+
+
+async def test_s2_12_moodle_nao_espera_a_trava_do_sigaa(sigaa_client, fake_moodle):
+    import asyncio
+
+    from sigaa_mcp import moodle_tools
+
+    async with sigaa_client.lock:  # SIGAA ocupado (ex.: requisição lenta)
+        text = await asyncio.wait_for(moodle_tools.moodle_status(), 5)
+    assert text.startswith("Moodle OK")

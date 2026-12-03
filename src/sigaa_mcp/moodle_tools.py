@@ -21,7 +21,7 @@ from bs4 import BeautifulSoup
 
 from . import pages, parsers
 from .moodle import SITES, MoodleClient, MoodleError
-from .server import DOWNLOAD_DIR, MAX_CHARS, MAX_UPLOAD_MB, _file_result, _json, tool
+from .server import DOWNLOAD_DIR, MAX_CHARS, MAX_UPLOAD_MB, _file_result, _json, moodle_tool
 
 _clients: dict[str, MoodleClient] = {}
 
@@ -133,14 +133,14 @@ def _preview(action: str, details: dict) -> str:
 # ---- conta e cursos ---------------------------------------------------------
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_status(site: str = "atual") -> str:
     """Verifica o token do Moodle e mostra usuário, site e versão."""
     info = await moodle(site).site_info()
     return f"Moodle OK: {info.get('fullname')} em {info.get('siteurl')} (Moodle {info.get('release', '?')})."
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_cursos(classificacao: str = "todos", site: str = "atual") -> str:
     """Cursos inscritos no Moodle, com progresso, datas e a ligação com a turma
     do SIGAA (id_turma_sigaa, codigo_componente). `classificacao`: todos,
@@ -165,7 +165,7 @@ async def moodle_cursos(classificacao: str = "todos", site: str = "atual") -> st
     )
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_buscar_cursos(texto: str, site: str = "atual") -> str:
     """Busca cursos do Moodle pelo nome (todos os câmpus, não só os inscritos)."""
     data = await moodle(site).call(
@@ -179,7 +179,7 @@ async def moodle_buscar_cursos(texto: str, site: str = "atual") -> str:
     )
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_progresso(curso: str, site: str = "atual") -> str:
     """Conclusão das atividades de um curso (o que já foi marcado como feito)."""
     course = await find_course(site, curso)
@@ -201,7 +201,7 @@ async def moodle_progresso(curso: str, site: str = "atual") -> str:
     )
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_emblemas(site: str = "atual") -> str:
     """Emblemas (badges) conquistados no Moodle."""
     data = await moodle(site).call("core_badges_get_user_badges", userid=await user_id(site))
@@ -220,7 +220,7 @@ async def _contents(site: str, course: dict) -> list[dict]:
     return await moodle(site).call("core_course_get_contents", courseid=course["id"])
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_conteudo(curso: str, site: str = "atual") -> str:
     """Conteúdo de um curso: seções e itens (arquivos, pastas, páginas, links,
     rótulos, fóruns...), com arquivos de cada item e links/vídeos embutidos nas
@@ -316,7 +316,7 @@ def _materials(sections: list[dict], extra: dict[int, dict]) -> list[dict]:
     return out
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_materiais(curso: str, tipo: str = "", site: str = "atual") -> str:
     """Todos os materiais de estudo de um curso numa lista: arquivos e os links
     que ficam dentro de páginas, pastas, rótulos, URLs e resumos de seção,
@@ -330,7 +330,7 @@ async def moodle_materiais(curso: str, tipo: str = "", site: str = "atual") -> s
     return _cut(_json({"curso": course["fullname"], "total": len(items), "materiais": items}))
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_buscar_material(texto: str, curso: str = "", site: str = "atual") -> str:
     """Busca por palavras nos nomes, textos e links dos materiais de um curso
     ou de todos os cursos em andamento (ex.: 'derivadas parciais videoaulas')."""
@@ -356,7 +356,7 @@ async def moodle_buscar_material(texto: str, curso: str = "", site: str = "atual
     return _cut(_json(hits))
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_ler_item(curso: str, item: str, site: str = "atual") -> str:
     """Lê um item do curso pelo nome (ou cmid): texto completo de página, rótulo
     ou descrição de pasta (com fórmulas TeX), arquivos e links; para URL, o
@@ -405,7 +405,7 @@ def _course_files(sections: list[dict]) -> list[dict]:
     ]
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_baixar_arquivo(curso: str, arquivo: str, pasta: str = "", site: str = "atual") -> str:
     """Baixa um arquivo do curso (de recurso ou pasta), pelo nome do arquivo,
     do item ou trecho, para ~/Downloads/SIGAA/moodle/<curso>. PDFs voltam
@@ -418,7 +418,7 @@ async def moodle_baixar_arquivo(curso: str, arquivo: str, pasta: str = "", site:
     return _file_result(f["filename"], data, ctype or f.get("mimetype", ""), folder)
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_baixar_curso(curso: str, pasta: str = "", limite_mb: float = 200, site: str = "atual") -> str:
     """Baixa todos os arquivos de um curso, mantendo seções/pastas, para
     ~/Downloads/SIGAA/moodle/<curso>. Para quando o total passar de `limite_mb`."""
@@ -455,7 +455,7 @@ def _event(e: dict) -> dict:
     }
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_prazos(dias: int = 14, incluir_atrasados: bool = True, site: str = "atual") -> str:
     """Prazos de todos os cursos: atividades atrasadas (últimos 60 dias) e as
     que vencem nos próximos `dias`."""
@@ -470,7 +470,7 @@ async def moodle_prazos(dias: int = 14, incluir_atrasados: bool = True, site: st
     return _json([_event(e) for e in data.get("events", [])])
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_calendario(mes: int = 0, ano: int = 0, site: str = "atual") -> str:
     """Eventos do calendário do Moodle num mês (padrão: mês atual): eventos de
     site, curso, grupo e do usuário."""
@@ -490,7 +490,7 @@ async def moodle_calendario(mes: int = 0, ano: int = 0, site: str = "atual") -> 
 # ---- notas ------------------------------------------------------------------
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_notas(curso: str = "", site: str = "atual") -> str:
     """Notas do Moodle. Sem `curso`, a nota de cada curso (visão geral). Com
     `curso`, todos os itens: categoria, peso, nota, intervalo, porcentagem,
@@ -562,7 +562,7 @@ async def _assignments(site: str, course: dict) -> list[dict]:
     return [a for c in data.get("courses", []) for a in c.get("assignments", [])]
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_tarefas(curso: str = "", site: str = "atual") -> str:
     """Tarefas (assign): prazo, data de corte e status da entrega. Sem `curso`,
     lista as de todos os cursos (sem status)."""
@@ -587,7 +587,7 @@ async def moodle_tarefas(curso: str = "", site: str = "atual") -> str:
     return _json(out)
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_tarefa(curso: str, tarefa: str, site: str = "atual") -> str:
     """Detalhes de uma tarefa: enunciado, anexos do professor, regras de envio
     (tipos, número e tamanho de arquivos, formatos), datas, status da entrega,
@@ -656,7 +656,7 @@ def _accepts(rule: str, filename: str) -> bool:
     return ext in tokens
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_enviar_tarefa(
     curso: str,
     tarefa: str,
@@ -743,7 +743,7 @@ async def moodle_enviar_tarefa(
 # ---- questionários ----------------------------------------------------------
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_questionarios(curso: str, site: str = "atual") -> str:
     """Questionários (quiz) do curso: abertura, fechamento, tempo, tentativas
     permitidas e feitas, e melhor nota. Não inicia tentativas."""
@@ -778,7 +778,7 @@ async def _forums(site: str, course_ids: list[int]) -> list[dict]:
     return await moodle(site).call("mod_forum_get_forums_by_courses", courseids=course_ids)
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_foruns(curso: str, site: str = "atual") -> str:
     """Fóruns do curso: tipo (avisos ou geral), descrição e número de tópicos."""
     course = await find_course(site, curso)
@@ -811,7 +811,7 @@ async def _discussions(site: str, forum_id: int, limit: int) -> list[dict]:
     ]
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_topicos(curso: str, forum: str, limite: int = 20, site: str = "atual") -> str:
     """Tópicos de um fórum do curso (mais recentes primeiro), com a mensagem
     inicial. Use `moodle_posts` para ler as respostas de um tópico."""
@@ -820,7 +820,7 @@ async def moodle_topicos(curso: str, forum: str, limite: int = 20, site: str = "
     return _cut(_json({"forum": f.get("name"), "topicos": await _discussions(site, f["id"], limite)}))
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_avisos(limite_por_forum: int = 5, site: str = "atual") -> str:
     """Avisos (fóruns de notícias) de todos os cursos em andamento."""
     active = await courses(site, "inprogress")
@@ -835,7 +835,7 @@ async def moodle_avisos(limite_por_forum: int = 5, site: str = "atual") -> str:
     return _cut(_json(out))
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_posts(topico_id: int, site: str = "atual") -> str:
     """Todas as mensagens de um tópico de fórum (id do tópico de moodle_topicos)."""
     data = await moodle(site).call("mod_forum_get_discussion_posts", discussionid=topico_id, sortby="created", sortdirection="ASC")
@@ -857,7 +857,7 @@ async def moodle_posts(topico_id: int, site: str = "atual") -> str:
     )
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_postar_forum(
     curso: str,
     forum: str,
@@ -887,7 +887,7 @@ async def moodle_postar_forum(
     return _json({"criado": True, "topico_id": result.get("discussionid"), "avisos": result.get("warnings", [])})
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_responder_forum(post_id: int, mensagem: str, confirmar: bool = False, site: str = "atual") -> str:
     """Responde a uma mensagem de fórum (`post_id` de moodle_posts). Sem
     `confirmar=true` só mostra a prévia."""
@@ -902,7 +902,7 @@ async def moodle_responder_forum(post_id: int, mensagem: str, confirmar: bool = 
 # ---- mensagens e notificações -----------------------------------------------
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_mensagens(site: str = "atual") -> str:
     """Conversas do Moodle (individuais, de grupo e notas pessoais) com o número
     de mensagens não lidas. Não marca nada como lido."""
@@ -923,7 +923,7 @@ async def moodle_mensagens(site: str = "atual") -> str:
     )
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_conversa(conversa_id: int, limite: int = 30, site: str = "atual") -> str:
     """Mensagens de uma conversa (mais recentes primeiro). Não marca como lidas."""
     data = await moodle(site).call(
@@ -943,7 +943,7 @@ async def moodle_conversa(conversa_id: int, limite: int = 30, site: str = "atual
     )
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_enviar_mensagem(conversa_id: int, texto: str, confirmar: bool = False, site: str = "atual") -> str:
     """Envia uma mensagem numa conversa existente (id de moodle_mensagens). Sem
     `confirmar=true` só mostra a prévia."""
@@ -957,7 +957,7 @@ async def moodle_enviar_mensagem(conversa_id: int, texto: str, confirmar: bool =
     return _json({"enviada": True, "mensagens": [r.get("id") for r in result or []]})
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_notificacoes(limite: int = 20, site: str = "atual") -> str:
     """Notificações recentes (fóruns, tarefas, notas...). Não marca como lidas."""
     data = await moodle(site).call(
@@ -981,7 +981,7 @@ async def moodle_notificacoes(limite: int = 20, site: str = "atual") -> str:
 # ---- consulta direta --------------------------------------------------------
 
 
-@tool(auto_login=False)
+@moodle_tool
 async def moodle_api(funcao: str, parametros: dict | None = None, site: str = "atual") -> str:
     """Chama diretamente uma função de leitura da API do Moodle (com 'get' ou
     'search' no nome), para o que as outras ferramentas não cobrem. Ex.:
