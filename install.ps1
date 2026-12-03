@@ -30,13 +30,24 @@
     # 2. pacote
     # O Windows não deixa substituir um .exe em uso: o servidor aberto pelo
     # Claude (ou um `sigaa-mcp keepalive`) trava a reinstalação.
-    $running = @(Get-Process -Name 'sigaa-mcp' -ErrorAction SilentlyContinue)
-    if ($running.Count -gt 0) {
-        Warn "sigaa-mcp está em execução ($($running.Count) processo(s)), provavelmente aberto pelo Claude."
+    # O launcher sigaa-mcp.exe abre o python.exe da pasta da ferramenta, que é
+    # quem trava a pasta; por isso procura tudo que roda de lá, e os filhos.
+    $toolDir = Join-Path (uv tool dir).Trim() 'sigaa-ifsc-mcp'
+    $all = @(Get-CimInstance Win32_Process)
+    $ids = @($all | Where-Object {
+        $_.Name -eq 'sigaa-mcp.exe' -or ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($toolDir, 'OrdinalIgnoreCase'))
+    } | ForEach-Object { $_.ProcessId })
+    do {
+        $more = @($all | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId -and $_.Name -eq 'python.exe' } |
+            ForEach-Object { $_.ProcessId })
+        $ids += $more
+    } while ($more.Count -gt 0)
+    if ($ids.Count -gt 0) {
+        Warn "sigaa-mcp está em execução ($($ids.Count) processo(s)), provavelmente aberto pelo Claude."
         $answer = Read-Host 'Encerrar esses processos para atualizar? O Claude reconecta ao reiniciar. [S/n]'
         if ($answer -match '^[nN]') { throw 'Feche o Claude (ou os processos sigaa-mcp) e rode o instalador de novo.' }
-        $running | Stop-Process -Force
-        Start-Sleep -Milliseconds 500
+        foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Seconds 1
     }
     Info "Instalando sigaa-ifsc-mcp ($ref)"
     uv tool install --force --reinstall $source
