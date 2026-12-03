@@ -217,7 +217,8 @@ class SigaaClient:
         if any(m in u for u in urls for m in _BOT_WALL_MARKERS) or "Radware Bot Manager" in html:
             raise SigaaError(
                 "O SIGAA bloqueou a requisição com o Radware Bot Manager (página de CAPTCHA). "
-                "O servidor MCP não resolve CAPTCHAs; abra o SIGAA no navegador."
+                "Não é problema de sessão (não adianta logar de novo); o servidor MCP não resolve CAPTCHAs. "
+                "Abra o SIGAA no navegador."
             )
         if "Comportamento Inesperado" in html:
             raise SigaaError("SIGAA: 'Comportamento Inesperado!' (estado JSF inválido).")

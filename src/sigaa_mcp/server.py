@@ -64,7 +64,34 @@ async def lifespan(_server):
         await close_all()
 
 
-mcp = FastMCP("sigaa-ifsc", lifespan=lifespan)
+INSTRUCTIONS = """Servidor do SIGAA (sig.ifsc.edu.br) e do Moodle (moodle.ifsc.edu.br) do IFSC,
+com a sessão do próprio usuário.
+
+Quando uma ferramenta falhar, leia a mensagem e siga a regra do caso:
+
+1. SIGAA sem sessão ou sessão expirada ("Nenhum cookie de sessão", "A sessão
+   do SIGAA expirou", "Login não concluído"): chame `login_navegador`. Ele abre
+   uma janela do navegador; avise o usuário para entrar no SIGAA (com o CAPTCHA)
+   nessa janela. Depois que `login_navegador` ou `status` confirmar a sessão,
+   repita a ferramenta que falhou.
+2. A ferramenta respondeu que abriu uma janela de login, ou que há uma esperando
+   o usuário: não abra outra. Avise o usuário, espere ele dizer que entrou (ou
+   chame `status`) e então repita a ferramenta.
+3. "Radware Bot Manager" ou "Turnstile": o SIGAA bloqueou o acesso automatizado.
+   Não é problema de sessão: não chame `login_navegador` nem repita a chamada
+   em seguida. Explique ao usuário e, se servir, use as ferramentas do Moodle.
+4. Moodle sem token ou com token inválido ("Nenhum token do Moodle", "token do
+   Moodle é inválido"): o login do Moodle pede a senha, que não passa pelo MCP.
+   Peça ao usuário para rodar `sigaa-mcp moodle-login` num terminal (para cursos
+   antes de 2026, `sigaa-mcp moodle-login --antigo`) e repita depois.
+5. "Comportamento Inesperado" (estado JSF): repita uma vez; se voltar, abra de
+   novo a turma ou o item do menu antes de continuar.
+
+Ferramentas que enviam algo (formulários, tarefas, fóruns, mensagens) só agem
+com `confirmar=true`: mostre a prévia ao usuário e confirme só com o aval dele.
+"""
+
+mcp = FastMCP("sigaa-ifsc", instructions=INSTRUCTIONS, lifespan=lifespan)
 
 
 def _json(data) -> str:

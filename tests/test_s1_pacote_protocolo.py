@@ -55,7 +55,9 @@ def _params() -> StdioServerParameters:
 
 async def test_s1_4_stdio_sem_sessao_responde_sem_abrir_navegador(fake_sigaa):
     async with stdio_client(_params()) as (read, write), ClientSession(read, write) as session:
-        await session.initialize()
+        init = await session.initialize()
+        # O cliente MCP põe estas instruções no contexto do agente.
+        assert "login_navegador" in init.instructions and "Radware" in init.instructions
         result = await session.call_tool("status", {})
         text = result.content[0].text
         assert "Nenhum cookie" in text and "login_navegador" in text
