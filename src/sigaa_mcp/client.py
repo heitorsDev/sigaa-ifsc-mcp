@@ -29,6 +29,8 @@ TURMAS_PATH = "/sigaa/portais/discente/turmas.jsf"
 
 STATE_DIR = Path(os.environ.get("SIGAA_STATE_DIR", Path.home() / ".sigaa-mcp"))
 SESSION_FILE = STATE_DIR / "session.json"
+# Grava o HTML de cada resposta (tests/live_smoke.py usa para montar fixtures).
+RECORD_DIR = os.environ.get("SIGAA_RECORD_DIR")
 
 _LOGGED_OUT_MARKERS = ("expirada.jsp", "verTelaLogin", "logar.do")
 # Página de CAPTCHA do Radware Bot Manager, colocado na frente do SIGAA em 2026.
@@ -113,6 +115,18 @@ def _decode(resp: httpx.Response) -> str:
     return resp.content.decode(charset, errors="replace")
 
 
+_recorded = 0
+
+
+def _record(resp: httpx.Response, html: str) -> None:
+    global _recorded
+    _recorded += 1
+    folder = Path(RECORD_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    slug = re.sub(r"[^\w.-]+", "_", resp.url.path.strip("/"))[-80:]
+    (folder / f"{_recorded:03d}_{resp.request.method}_{slug}.html").write_text(html, encoding="utf-8")
+
+
 class SigaaClient:
     def __init__(self) -> None:
         self.lock = asyncio.Lock()
@@ -186,6 +200,8 @@ class SigaaClient:
     def _check(self, resp: httpx.Response, track: bool = True) -> Page:
         urls = [str(r.headers.get("location", "")) for r in resp.history] + [str(resp.url)]
         html = _decode(resp)
+        if RECORD_DIR:
+            _record(resp, html)
         if any(m in u for u in urls for m in _LOGGED_OUT_MARKERS) or 'name="user.senha"' in html:
             self.last_ok = None
             self.current = None
