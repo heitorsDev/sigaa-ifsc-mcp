@@ -38,6 +38,8 @@ O teste ao vivo usa a sessão salva por `sigaa-mcp login` e
 | 2.8 | Keepalive: falso sem cookie, verdadeiro com sessão, falso se expirou | ✅ |
 | 2.9 | User-Agent honesto (`sigaa-ifsc-mcp/…`), sem fingir ser navegador | ✅ |
 | 2.10 | Ferramenta com sessão expirada devolve como reconectar | ✅ |
+| 2.11 | Login automático abre a janela em segundo plano e responde na hora | ✅ |
+| 2.12 | Moodle não espera a trava do SIGAA | ✅ |
 
 ## S3 — Login por janela · `test_s3_login_navegador.py`
 
@@ -76,6 +78,10 @@ Roda o código real do login num Edge/Chromium headless contra o SIGAA falso.
 | 5.9 | Entrega valida tipo, tamanho, formato e texto online | ✅ |
 | 5.10 | Entrega confirmada: upload, salvar, finalizar com declaração | ✅ |
 | 5.11 | Download com token | ✅ |
+| 5.12–5.13 | Listas longas em páginas; curso grande devolve índice de seções | ✅ |
+| 5.14 | Progresso por seção, com nomes e só pendentes | ✅ |
+| 5.15 | Notas sem entidades HTML (`0&ndash;10`) | ✅ |
+| 5.16 | `moodle_api` resume a lista de funções e recusa escrita | ✅ |
 
 ## S6 — Fumaça com a sessão real · `tests/live_smoke.py`
 
@@ -85,7 +91,10 @@ ferramenta) e grava o HTML bruto, que vira fixture do S4.9.
 
 Resultado em 03/12/2026:
 
-- **Moodle:** 14 ok, 8 vazio (cursos sem tarefas, prazos ou emblemas), 0 erro.
+- **Moodle:** 17 ok, 8 vazio (cursos sem tarefas, prazos ou emblemas), 0 erro
+  (o único erro é o site antigo, sem token configurado). Nenhuma saída é
+  mais cortada no meio: conteúdo vira índice de seções, materiais vêm em
+  páginas, progresso agrupado por seção (20 KB → 6 KB).
 - **SIGAA:** ❌ bloqueado. Logo depois do login validado, o Radware Bot Manager
   passou a responder com CAPTCHA a toda requisição HTTP do servidor, logada
   ou não. Ver ponto de melhoria 4.
@@ -99,13 +108,10 @@ Resultado em 03/12/2026:
 
 ## Pontos de melhoria encontrados (ainda abertos)
 
-1. **Login automático trava a ferramenta por até 5 min.** Quando a sessão
-   expira, a ferramenta espera o usuário logar na janela; o cliente MCP pode
-   desistir antes (timeout). Melhor: abrir a janela em segundo plano, responder
-   na hora "janela aberta, termine o login e peça de novo".
-2. **Ferramentas do Moodle usam a trava do SIGAA.** Enquanto uma janela de
-   login do SIGAA espera, o Moodle inteiro fica parado. Cada sistema deveria
-   ter a sua trava.
+1. ~~**Login automático trava a ferramenta por até 5 min.**~~ ✅ A janela abre
+   em segundo plano e a ferramenta responde na hora (S2.11).
+2. ~~**Ferramentas do Moodle usam a trava do SIGAA.**~~ ✅ Cada sistema tem a
+   sua (S2.12).
 3. **O cliente apaga os cookies a cada requisição.** `_client()` limpa o jar e
    repõe só o JSESSIONID, descartando o que o servidor manda (cookies do
    Radware `__uzm*`, JSESSIONID renovado). Pode causar bloqueios no meio da

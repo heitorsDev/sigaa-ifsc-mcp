@@ -111,7 +111,7 @@ Fora do Windows, sem Chrome/Chromium no sistema, rode `sigaa-mcp install-browser
 | Ferramenta | O que faz |
 |---|---|
 | `definir_cookie(cookie)` | Valida e salva o `JSESSIONID` |
-| `login_navegador()` | Abre o navegador para logar e captura o cookie (acontece sozinho quando a sessão expira) |
+| `login_navegador()` | Abre um navegador comum para logar e captura o cookie. Quando a sessão expira, a janela abre sozinha em segundo plano e a ferramenta responde na hora |
 | `status()` | Diz se a sessão é válida |
 | `esquecer_sessao()` | Apaga o cookie salvo |
 | `perfil()` | Nome, matrícula, curso, status, período atual |
@@ -170,9 +170,9 @@ componente (ex.: `CAB22402`).
 | `moodle_status()` | Verifica o token |
 | `moodle_cursos(classificacao)` | Cursos (todos, em andamento, passados, futuros) com progresso e ligação ao SIGAA |
 | `moodle_buscar_cursos(texto)` | Busca cursos de todo o IFSC pelo nome |
-| `moodle_conteudo(curso)` | Seções e itens do curso, com arquivos e links embutidos |
-| `moodle_materiais(curso, tipo)` | Todos os materiais numa lista: arquivos e links (YouTube, Drive, PDFs) de páginas, pastas e rótulos |
-| `moodle_buscar_material(texto, curso)` | Busca nos nomes, textos e links dos materiais |
+| `moodle_conteudo(curso, secao)` | Seções e itens do curso, com arquivos e links embutidos; em cursos grandes devolve o índice para pedir uma seção |
+| `moodle_materiais(curso, tipo, pagina)` | Todos os materiais numa lista: arquivos e links (YouTube, Drive, PDFs) de páginas, pastas e rótulos |
+| `moodle_buscar_material(texto, curso, pagina)` | Busca nos nomes, textos e links dos materiais |
 | `moodle_ler_item(curso, item)` | Texto de página, rótulo ou pasta (com TeX); PDF baixado e lido |
 | `moodle_baixar_arquivo(curso, arquivo, pasta)` | Baixa um arquivo (PDFs voltam com o texto) |
 | `moodle_baixar_curso(curso, pasta, limite_mb)` | Baixa todos os arquivos do curso, por seção |
@@ -188,7 +188,7 @@ componente (ex.: `CAB22402`).
 | `moodle_mensagens()` / `moodle_conversa(id)` | Conversas e mensagens (não marca como lidas) |
 | `moodle_enviar_mensagem(conversa_id, texto, confirmar)` | Envia mensagem numa conversa |
 | `moodle_notificacoes()` | Notificações recentes |
-| `moodle_progresso(curso)` / `moodle_emblemas()` | Conclusão de atividades e emblemas |
+| `moodle_progresso(curso, somente_pendentes)` / `moodle_emblemas()` | Conclusão por seção, com o que falta, e emblemas |
 | `moodle_api(funcao, parametros)` | Chama uma função de leitura da API do Moodle |
 
 Todas aceitam `site` (`"atual"` ou `"antigo"`). Entregar tarefa, postar em
@@ -222,6 +222,7 @@ navegação genérica (`formularios_pagina` + `enviar_formulario`) cobre o caso.
 | `SIGAA_DOWNLOAD_DIR` | `~/Downloads/SIGAA` | Onde os arquivos baixados são salvos |
 | `SIGAA_MAX_UPLOAD_MB` | `50` | Tamanho máximo de arquivo enviado |
 | `SIGAA_LOGIN_TIMEOUT` | `300` | Segundos esperando o login por janela |
+| `SIGAA_LOGIN_WAIT` | `45` | Segundos que `login_navegador` espera antes de responder (o login continua em segundo plano) |
 | `SIGAA_BROWSER_PATH` | | Executável de um Chrome/Chromium do sistema para o login por janela |
 
 ## Limitações
