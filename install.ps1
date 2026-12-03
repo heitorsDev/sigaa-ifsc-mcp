@@ -28,6 +28,16 @@
     if (-not (Have 'uv')) { throw 'uv não ficou disponível no PATH.' }
 
     # 2. pacote
+    # O Windows não deixa substituir um .exe em uso: o servidor aberto pelo
+    # Claude (ou um `sigaa-mcp keepalive`) trava a reinstalação.
+    $running = @(Get-Process -Name 'sigaa-mcp' -ErrorAction SilentlyContinue)
+    if ($running.Count -gt 0) {
+        Warn "sigaa-mcp está em execução ($($running.Count) processo(s)), provavelmente aberto pelo Claude."
+        $answer = Read-Host 'Encerrar esses processos para atualizar? O Claude reconecta ao reiniciar. [S/n]'
+        if ($answer -match '^[nN]') { throw 'Feche o Claude (ou os processos sigaa-mcp) e rode o instalador de novo.' }
+        $running | Stop-Process -Force
+        Start-Sleep -Milliseconds 500
+    }
     Info "Instalando sigaa-ifsc-mcp ($ref)"
     uv tool install --force --reinstall $source
     if ($LASTEXITCODE -ne 0) { throw 'Falha ao instalar o pacote.' }
