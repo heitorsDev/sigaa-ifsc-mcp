@@ -14,15 +14,16 @@ import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import unquote, urljoin
+from urllib.parse import unquote, urljoin, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
 
 from . import __version__
 
-HOST = "sig.ifsc.edu.br"
-BASE_URL = f"https://{HOST}"
+# SIGAA_BASE_URL existe para os testes apontarem o cliente para um servidor falso.
+BASE_URL = os.environ.get("SIGAA_BASE_URL", "https://sig.ifsc.edu.br").rstrip("/")
+HOST = urlparse(BASE_URL).hostname or "sig.ifsc.edu.br"
 PORTAL_PATH = "/sigaa/portais/discente/discente.jsf"
 TURMAS_PATH = "/sigaa/portais/discente/turmas.jsf"
 
@@ -30,6 +31,8 @@ STATE_DIR = Path(os.environ.get("SIGAA_STATE_DIR", Path.home() / ".sigaa-mcp"))
 SESSION_FILE = STATE_DIR / "session.json"
 
 _LOGGED_OUT_MARKERS = ("expirada.jsp", "verTelaLogin", "logar.do")
+# Página de CAPTCHA do Radware Bot Manager, colocado na frente do SIGAA em 2026.
+_BOT_WALL_MARKERS = ("perfdrive.com",)
 
 
 class SessionExpired(Exception):
@@ -194,6 +197,11 @@ class SigaaClient:
             raise SigaaError(
                 "Esta página do SIGAA exige CAPTCHA (Cloudflare Turnstile); o servidor MCP não a acessa. "
                 "Abra-a no navegador."
+            )
+        if any(m in u for u in urls for m in _BOT_WALL_MARKERS) or "Radware Bot Manager" in html:
+            raise SigaaError(
+                "O SIGAA bloqueou a requisição com o Radware Bot Manager (página de CAPTCHA). "
+                "O servidor MCP não resolve CAPTCHAs; abra o SIGAA no navegador."
             )
         if "Comportamento Inesperado" in html:
             raise SigaaError("SIGAA: 'Comportamento Inesperado!' (estado JSF inválido).")
