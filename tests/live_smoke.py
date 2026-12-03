@@ -21,6 +21,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -80,6 +81,7 @@ async def run(which: str) -> int:
     params = StdioServerParameters(
         command=sys.executable, args=["-c", "from sigaa_mcp.server import main; main()"], env=env
     )
+    shutil.rmtree(OUT / "saidas", ignore_errors=True)
     (OUT / "saidas").mkdir(parents=True, exist_ok=True)
     rows: list[tuple[str, str, float, str]] = []
 
@@ -140,6 +142,9 @@ async def run(which: str) -> int:
                     for name in ("moodle_conteudo", "moodle_materiais", "moodle_progresso", "moodle_questionarios",
                                  "moodle_foruns"):
                         await call(name, curso=curso)
+                    await call("moodle_conteudo", curso=curso, secao="1")
+                    await call("moodle_materiais", curso=curso, pagina=2)
+                    await call("moodle_progresso", curso=curso, somente_pendentes=True)
                     await call("moodle_notas", curso=curso)
                     await call("moodle_tarefas", curso=curso)
                     await call("moodle_buscar_material", texto="lista", curso=curso)
