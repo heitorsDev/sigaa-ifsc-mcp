@@ -64,11 +64,11 @@ async def test_s5_6_materiais_incluem_links_de_paginas(fake_moodle):
     from sigaa_mcp import moodle_tools
 
     data = json.loads(await moodle_tools.moodle_materiais("algebra"))
-    tipos = {(m.get("item"), m["tipo"]) for m in data["materiais"]}
+    tipos = {(m.get("item"), m["tipo"]) for m in data["itens"]}
     assert ("Lista 1", "arquivo") in tipos
     assert ("(resumo da seção)", "youtube") in tipos
     assert ("Vídeos da unidade", "youtube") in tipos  # só aparece no conteúdo da página
-    assert not any(m.get("arquivo") == "index.html" for m in data["materiais"])
+    assert not any(m.get("arquivo") == "index.html" for m in data["itens"])
 
 
 async def test_s5_7_prazos(fake_moodle):
@@ -121,3 +121,45 @@ async def test_s5_11_download_usa_token(fake_moodle, tmp_path, monkeypatch):
     text = await moodle_tools.moodle_baixar_arquivo("algebra", "lista1.pdf", pasta=str(tmp_path))
     assert "lista1.pdf" in text
     assert list(tmp_path.rglob("lista1*.pdf"))
+
+
+def test_s5_12_listas_longas_em_paginas():
+    from sigaa_mcp.moodle_tools import _page
+
+    page = _page(list(range(130)), 3, 60)
+    assert page["itens"] == list(range(120, 130)) and page["paginas"] == 3 and "proxima" not in page
+    assert _page(list(range(130)), 1, 60)["proxima"].endswith("pagina=2")
+
+
+async def test_s5_13_curso_grande_devolve_indice_de_secoes(fake_moodle, monkeypatch):
+    from sigaa_mcp import moodle_tools
+
+    monkeypatch.setattr(moodle_tools, "MAX_CHARS", 300)
+    data = json.loads(await moodle_tools.moodle_conteudo("algebra"))
+    assert "aviso" in data and data["secoes"][0] == {"n": 0, "secao": "Unidade 1", "itens": 3, "arquivos": 1}
+    monkeypatch.setattr(moodle_tools, "MAX_CHARS", 20000)
+    data = json.loads(await moodle_tools.moodle_conteudo("algebra", secao="unidade"))
+    assert data["secoes"][0]["itens"][0]["nome"] == "Lista 1"
+
+
+async def test_s5_14_progresso_com_nomes(fake_moodle):
+    from sigaa_mcp import moodle_tools
+
+    data = json.loads(await moodle_tools.moodle_progresso("algebra", somente_pendentes=True))
+    assert (data["concluidas"], data["total"]) == (1, 2)
+    assert data["secoes"] == [{"secao": "Unidade 1", "concluidas": 1, "total": 2, "pendentes": ["Vídeos da unidade"]}]
+
+
+async def test_s5_15_notas_sem_entidades_html(fake_moodle):
+    from sigaa_mcp import moodle_tools
+
+    (item,) = json.loads(await moodle_tools.moodle_notas("algebra"))["notas"]
+    assert item["intervalo"] == "0–10" and "media_turma" not in item
+
+
+async def test_s5_16_api_resume_lista_de_funcoes(fake_moodle):
+    from sigaa_mcp import moodle_tools
+
+    data = json.loads(await moodle_tools.moodle_api("core_webservice_get_site_info"))
+    assert data["functions"] == "500 funções disponíveis"
+    assert "só funções de leitura" in await moodle_tools.moodle_api("mod_assign_save_submission")

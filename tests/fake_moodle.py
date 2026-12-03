@@ -99,7 +99,15 @@ ASSIGNMENT = {
 
 def _ws(function: str, params: dict) -> object:
     if function == "core_webservice_get_site_info":
-        return {"userid": 42, "fullname": "Fulana de Tal", "siteurl": "https://moodle.test", "release": "4.5.3"}
+        return {"userid": 42, "fullname": "Fulana de Tal", "siteurl": "https://moodle.test", "release": "4.5.3",
+                "functions": [{"name": f"f{i}", "version": "1"} for i in range(500)]}
+    if function == "core_completion_get_activities_completion_status":
+        return {"statuses": [{"cmid": 501, "modname": "resource", "state": 1, "timecompleted": NOW},
+                             {"cmid": 502, "modname": "page", "state": 0, "timecompleted": 0}]}
+    if function == "gradereport_user_get_grade_items":
+        return {"usergrades": [{"gradeitems": [
+            {"itemname": "AA1", "itemtype": "manual", "gradeformatted": "3", "rangeformatted": "0&ndash;10",
+             "weightformatted": "25,00 %", "averageformatted": "-"}]}]}
     if function == "core_course_get_enrolled_courses_by_timeline_classification":
         return {"courses": COURSES, "nextoffset": 0}
     if function == "core_course_get_contents":

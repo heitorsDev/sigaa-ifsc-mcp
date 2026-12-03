@@ -11,6 +11,8 @@ já existem.
 
 from __future__ import annotations
 
+import html
+import json
 import mimetypes
 import re
 import time
@@ -116,6 +118,30 @@ def _cut(text: str) -> str:
     return text if len(text) <= MAX_CHARS else text[:MAX_CHARS] + f"\n[... truncado em {MAX_CHARS} caracteres]"
 
 
+def _fit(data) -> str:
+    """JSON legível; se passar do limite, compacto; só então corta."""
+    text = _json(data)
+    if len(text) <= MAX_CHARS:
+        return text
+    return _cut(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+
+
+def _page(items: list, pagina: int, por_pagina: int) -> dict:
+    """Uma página de uma lista longa, com o total e como pedir a próxima."""
+    pagina = max(int(pagina or 1), 1)
+    paginas = max(1, -(-len(items) // por_pagina))
+    out = {"total": len(items), "pagina": pagina, "paginas": paginas,
+           "itens": items[(pagina - 1) * por_pagina : pagina * por_pagina]}
+    if pagina < paginas:
+        out["proxima"] = f"chame de novo com pagina={pagina + 1}"
+    return out
+
+
+def _plain(value):
+    """Valores formatados pelo Moodle vêm com entidades HTML ('0&ndash;10')."""
+    return html.unescape(value) if isinstance(value, str) else value
+
+
 def _preview(action: str, details: dict) -> str:
     return _json(
         {
@@ -180,8 +206,10 @@ async def moodle_buscar_cursos(texto: str, site: str = "atual") -> str:
 
 
 @moodle_tool
-async def moodle_progresso(curso: str, site: str = "atual") -> str:
-    """Conclusão das atividades de um curso (o que já foi marcado como feito)."""
+async def moodle_progresso(curso: str, somente_pendentes: bool = False, site: str = "atual") -> str:
+    """Conclusão das atividades de um curso, por seção: quantas já foram
+    marcadas como feitas e os nomes das que faltam.
+    `somente_pendentes=true` lista só o que falta."""
     course = await find_course(site, curso)
     try:
         data = await moodle(site).call(
@@ -189,14 +217,33 @@ async def moodle_progresso(curso: str, site: str = "atual") -> str:
         )
     except MoodleError as e:
         return _json({"curso": course["fullname"], "progresso": course.get("progress"), "detalhe": str(e)})
-    return _json(
+    names = {
+        m.get("id"): (m.get("name"), s.get("name"))
+        for s in await _contents(site, course)
+        for m in s.get("modules", [])
+    }
+    by_section: dict[str, dict] = {}
+    done_total = 0
+    for st in data.get("statuses", []):
+        done = st.get("state") in (1, 2)
+        done_total += done
+        name, section = names.get(st.get("cmid"), (f"cmid {st.get('cmid')}", "?"))
+        sec = by_section.setdefault(section or "?", {"secao": section, "concluidas": 0, "total": 0, "pendentes": []})
+        sec["total"] += 1
+        if done:
+            sec["concluidas"] += 1
+            if not somente_pendentes:
+                sec.setdefault("feitas", []).append(f"{name} ({ts(st.get('timecompleted'))})" if st.get("timecompleted") else name)
+        else:
+            sec["pendentes"].append(name)
+    sections = [s for s in by_section.values() if not (somente_pendentes and not s["pendentes"])]
+    return _fit(
         {
             "curso": course["fullname"],
-            "progresso": course.get("progress"),
-            "atividades": [
-                {"id": s.get("cmid"), "tipo": s.get("modname"), "concluida": s.get("state") in (1, 2), "quando": ts(s.get("timecompleted"))}
-                for s in data.get("statuses", [])
-            ],
+            "progresso_percentual": course.get("progress"),
+            "concluidas": done_total,
+            "total": sum(s["total"] for s in by_section.values()),
+            "secoes": sections,
         }
     )
 
@@ -221,13 +268,23 @@ async def _contents(site: str, course: dict) -> list[dict]:
 
 
 @moodle_tool
-async def moodle_conteudo(curso: str, site: str = "atual") -> str:
+async def moodle_conteudo(curso: str, secao: str = "", site: str = "atual") -> str:
     """Conteúdo de um curso: seções e itens (arquivos, pastas, páginas, links,
     rótulos, fóruns...), com arquivos de cada item e links/vídeos embutidos nas
-    descrições. `curso`: id, código do componente, nome curto ou trecho."""
+    descrições. `curso`: id, código do componente, nome curto ou trecho.
+    `secao`: número ou trecho do nome de uma seção. Em cursos grandes, sem
+    `secao`, devolve o índice das seções para pedir uma de cada vez."""
     course = await find_course(site, curso)
+    sections = await _contents(site, course)
+    if secao:
+        q = pages.norm(secao)
+        chosen = [s for i, s in enumerate(sections) if secao == str(i) or q in pages.norm(s.get("name") or "")]
+        if not chosen:
+            raise MoodleError(f'Seção "{secao}" não encontrada. Seções: ' + "; ".join(
+                f"{i}: {s.get('name')}" for i, s in enumerate(sections)))
+        sections = chosen
     out = []
-    for s in await _contents(site, course):
+    for s in sections:
         items = []
         for m in s.get("modules", []):
             files = [
@@ -256,7 +313,20 @@ async def moodle_conteudo(curso: str, site: str = "atual") -> str:
         out.append(
             {"secao": s.get("name"), "resumo": html_text(s.get("summary")), "links": html_links(s.get("summary")), "itens": items}
         )
-    return _cut(_json({"curso": course["fullname"], "secoes": out}))
+    result = {"curso": course["fullname"], "secoes": out}
+    if secao or len(_json(result)) <= MAX_CHARS:
+        return _fit(result)
+    return _json(
+        {
+            "curso": course["fullname"],
+            "aviso": "Curso grande: escolha uma seção com `secao` (número ou nome).",
+            "secoes": [
+                {"n": i, "secao": s["secao"], "itens": len(s["itens"]),
+                 "arquivos": sum(len(it.get("arquivos", [])) for it in s["itens"])}
+                for i, s in enumerate(out)
+            ],
+        }
+    )
 
 
 def link_kind(url: str) -> str:
@@ -317,21 +387,21 @@ def _materials(sections: list[dict], extra: dict[int, dict]) -> list[dict]:
 
 
 @moodle_tool
-async def moodle_materiais(curso: str, tipo: str = "", site: str = "atual") -> str:
+async def moodle_materiais(curso: str, tipo: str = "", pagina: int = 1, site: str = "atual") -> str:
     """Todos os materiais de estudo de um curso numa lista: arquivos e os links
     que ficam dentro de páginas, pastas, rótulos, URLs e resumos de seção,
     classificados (youtube, google-drive, pdf, arquivo, externo...). Muitos
     professores do IFSC põem vídeos e PDFs como links, não como arquivos.
-    `tipo` filtra (ex.: 'youtube')."""
+    `tipo` filtra (ex.: 'youtube'). Listas longas vêm em páginas (`pagina`)."""
     course = await find_course(site, curso)
     items = _materials(*await _module_texts(site, course))
     if tipo:
         items = [i for i in items if tipo.lower() in i["tipo"]]
-    return _cut(_json({"curso": course["fullname"], "total": len(items), "materiais": items}))
+    return _fit({"curso": course["fullname"], **_page(items, pagina, 60)})
 
 
 @moodle_tool
-async def moodle_buscar_material(texto: str, curso: str = "", site: str = "atual") -> str:
+async def moodle_buscar_material(texto: str, curso: str = "", pagina: int = 1, site: str = "atual") -> str:
     """Busca por palavras nos nomes, textos e links dos materiais de um curso
     ou de todos os cursos em andamento (ex.: 'derivadas parciais videoaulas')."""
     targets = [await find_course(site, curso)] if curso else await courses(site, "inprogress")
@@ -353,7 +423,7 @@ async def moodle_buscar_material(texto: str, curso: str = "", site: str = "atual
                         {"curso": course.get("fullname"), "secao": s.get("name"), "item": mod.get("name"),
                          "modulo": mod.get("modname"), "cmid": mod.get("id")}
                     )
-    return _cut(_json(hits))
+    return _fit(_page(hits, pagina, 60))
 
 
 @moodle_tool
@@ -501,7 +571,11 @@ async def moodle_notas(curso: str = "", site: str = "atual") -> str:
         data = await m.call("gradereport_overview_get_course_grades", userid=await user_id(site))
         names = {c["id"]: c.get("fullname") for c in await courses(site)}
         return _json(
-            [{"curso": names.get(g.get("courseid"), g.get("courseid")), "nota": g.get("grade")} for g in data.get("grades", [])]
+            [
+                {"curso": names.get(g.get("courseid"), g.get("courseid")),
+                 "nota": None if g.get("grade") in (None, "", "-") else _plain(g.get("grade"))}
+                for g in data.get("grades", [])
+            ]
         )
     course = await find_course(site, curso)
     data = await m.call("gradereport_user_get_grade_items", courseid=course["id"], userid=await user_id(site))
@@ -513,7 +587,7 @@ async def moodle_notas(curso: str = "", site: str = "atual") -> str:
             )
             items.append(
                 {
-                    k: v
+                    k: _plain(v)
                     for k, v in {
                         "item": name,
                         "tipo": g.get("itemtype"),
@@ -526,7 +600,7 @@ async def moodle_notas(curso: str = "", site: str = "atual") -> str:
                         "contribuicao": g.get("contributiontocoursetotal"),
                         "feedback": html_text(g.get("feedback")),
                     }.items()
-                    if v not in (None, "", "-")
+                    if _plain(v) not in (None, "", "-")
                 }
             )
     return _json({"curso": course["fullname"], "notas": items})
@@ -913,9 +987,11 @@ async def moodle_mensagens(site: str = "atual") -> str:
         [
             {
                 "id": c.get("id"),
-                "nome": c.get("name") or ", ".join(u.get("fullname", "") for u in c.get("members", [])),
+                "nome": "(notas pessoais)" if c.get("type") == 3 else (
+                    c.get("name") or ", ".join(u.get("fullname", "") for u in c.get("members", []))
+                ),
                 "tipo": kinds.get(c.get("type"), c.get("type")),
-                "nao_lidas": c.get("unreadcount"),
+                "nao_lidas": c.get("unreadcount") or 0,
                 "ultima": html_text((c.get("messages") or [{}])[0].get("text")) if c.get("messages") else "",
             }
             for c in data.get("conversations", [])
@@ -988,4 +1064,8 @@ async def moodle_api(funcao: str, parametros: dict | None = None, site: str = "a
     funcao='mod_folder_get_folders_by_courses', parametros={'courseids': [123]}."""
     if not re.search(r"_(get|search)_|_get$", funcao):
         return "Por segurança, só funções de leitura (com 'get' ou 'search' no nome) são permitidas."
-    return _cut(_json(await moodle(site).call(funcao, **(parametros or {}))))
+    result = await moodle(site).call(funcao, **(parametros or {}))
+    if isinstance(result, dict) and isinstance(result.get("functions"), list):
+        # site_info lista centenas de funções; só o total interessa aqui.
+        result = {**result, "functions": f"{len(result['functions'])} funções disponíveis"}
+    return _fit(result)
