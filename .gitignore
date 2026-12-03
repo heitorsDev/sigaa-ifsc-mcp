@@ -6,3 +6,6 @@ build/
 *.egg-info/
 uv.lock
 session.json
+
+# saídas do teste com a sessão real (têm dados pessoais)
+tests/live/
