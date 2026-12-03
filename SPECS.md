@@ -48,7 +48,7 @@ Roda o código real do login num Edge/Chromium headless contra o SIGAA falso.
 | 3.1 | Captura o JSESSIONID quando o portal abre | ✅ (estava quebrado: o cookie tem `Path=/sigaa` e a busca era em `/`) |
 | 3.2 | `login_navegador` valida, salva e devolve o nome | ✅ |
 | 3.3 | Tempo esgotado devolve `None` sem travar | ✅ |
-| 3.4 | Login real com o CAPTCHA | 🧑 manual: `sigaa-mcp login` |
+| 3.4 | Login real com o CAPTCHA | ✅ 03/12/2026, com navegador comum (o controlado pelo Playwright era recusado pelo Turnstile, erro 600010) |
 
 ## S4 — Grade de horários e navegação JSF · `test_s4_grade_e_jsf.py`
 
@@ -81,8 +81,14 @@ Roda o código real do login num Edge/Chromium headless contra o SIGAA falso.
 
 Sobe o servidor por stdio e chama ~45 ferramentas de leitura no SIGAA e no
 Moodle de verdade. Gera `tests/live/relatorio.md` (ok/vazio/erro por
-ferramenta) e grava o HTML bruto, que vira fixture do S4.9. ⏳ precisa da
-sua sessão.
+ferramenta) e grava o HTML bruto, que vira fixture do S4.9.
+
+Resultado em 03/12/2026:
+
+- **Moodle:** 14 ok, 8 vazio (cursos sem tarefas, prazos ou emblemas), 0 erro.
+- **SIGAA:** ❌ bloqueado. Logo depois do login validado, o Radware Bot Manager
+  passou a responder com CAPTCHA a toda requisição HTTP do servidor, logada
+  ou não. Ver ponto de melhoria 4.
 
 ## S7 — Instalação · manual
 
