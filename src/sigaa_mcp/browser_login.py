@@ -22,13 +22,15 @@ CHANNEL = os.environ.get("SIGAA_BROWSER_CHANNEL", "msedge" if os.name == "nt" el
 # Caminho de um Chromium/Chrome do sistema (ex.: /usr/bin/chromium no Arch).
 BROWSER_PATH = os.environ.get("SIGAA_BROWSER_PATH") or None
 PROFILE_DIR = STATE_DIR / "browser-profile"
+# Só para testes automatizados contra um servidor falso; o login real precisa da janela.
+HEADLESS = os.environ.get("SIGAA_LOGIN_HEADLESS") == "1"
 
 
 async def capture_jsessionid() -> str | None:
     async with async_playwright() as pw:
         ctx = await pw.chromium.launch_persistent_context(
             str(PROFILE_DIR),
-            headless=False,
+            headless=HEADLESS,
             channel=None if BROWSER_PATH else CHANNEL,
             executable_path=BROWSER_PATH,
             locale="pt-BR",
@@ -38,11 +40,15 @@ async def capture_jsessionid() -> str | None:
             await page.goto(LOGIN_URL)
             loop = asyncio.get_running_loop()
             deadline = loop.time() + TIMEOUT_S
-            while "/portais/" not in page.url:
-                if page.is_closed() or loop.time() > deadline:
+            # O usuário pode abrir outras abas ou passar por telas intermediárias
+            # (avisos, escolha de vínculo); vale qualquer aba que chegue ao portal.
+            while not any("/portais/" in p.url for p in ctx.pages):
+                if not ctx.pages or loop.time() > deadline:
                     return None
-                await asyncio.sleep(1)
-            for cookie in await ctx.cookies(BASE_URL):
+                await asyncio.sleep(0.5)
+            # O SIGAA cria o cookie com Path=/sigaa; consultar só BASE_URL ("/")
+            # não o devolve.
+            for cookie in await ctx.cookies(f"{BASE_URL}/sigaa/portais/"):
                 if cookie["name"] == "JSESSIONID" and HOST in cookie.get("domain", HOST):
                     return cookie["value"]
             return None
